@@ -61,7 +61,7 @@ async function nvidiaStream(prompt, key, emit) {
   const res = await fetch(`https://ai.api.nvidia.com/v1/genai/${model}`, {
     method: "POST",
     headers: { Authorization: `Bearer ${key}`, Accept: "application/json", "Content-Type": "application/json" },
-    body: JSON.stringify({ prompt, cfg_scale: 1, width: 1024, height: 1024, seed: Math.floor(Math.random() * 1e9), steps: 4 }),
+    body: JSON.stringify({ prompt, cfg_scale: 1, width: 1024, height: 1024, steps: 4 }),
     signal: AbortSignal.timeout(120000),
   });
   const data = await res.json().catch(() => ({}));
