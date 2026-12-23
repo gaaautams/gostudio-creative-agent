@@ -1,0 +1,91 @@
+# Creative Agent — GoStudio.ai Product Engineering Assignment
+
+An AI creative agent chat app: describe what you want, watch the agent work,
+get an image or video back in the thread. Built on the **fal Agent SDK**
+(`@fal-ai/client@1.11.0-alpha.4`, `agent.stream()`).
+
+**By:** Gautham Krishna S · Portfolio: https://gaaautams.github.io · GitHub: https://github.com/gaaautams
+
+## Run it
+
+```bash
+npm install
+npm start          # http://localhost:3000
+```
+
+No key needed to try it — without one it runs in **demo mode** (full UX,
+sample results). For real generation, either:
+
+- set `FAL_KEY=your_key npm start` (key with the **AGENT** permission preset), or
+- paste your key in the sidebar — it is stored only in your browser's
+  localStorage and sent per-request to your own local server, never committed.
+
+Node 22.22+ recommended (SDK requirement).
+
+## V1 — what I shipped, and why
+
+The brief says scope for 1–2 days and judge the decisions. I prioritised the
+core loop a real user feels: **prompt → visible progress → media in thread →
+come back later**.
+
+1. **Chat thread with streaming progress** — `agent.stream()` yields complete
+   snapshots; the UI replaces state per snapshot (per SDK docs), so users see
+   status/text/media appear live instead of a spinner.
+2. **Image + video results with download** — artifacts' files are rendered by
+   `media_type`; every result has a download link.
+3. **Attach / edit** — attach an image file (preview before send) or paste an
+   image URL in the prompt; both go to the agent as `input_image` content.
+4. **Style presets** — one-tap Photorealistic / Cinematic / Anime / Product
+   shot / 3D render / Watercolor, appended to the prompt. Cheapest way to help
+   non-expert users get good results without a settings maze.
+5. **Conversation history** — chats persist in localStorage and can be
+   reopened from the sidebar; new-chat button included.
+6. **Demo mode** — no key = still fully usable with sample results, so a
+   reviewer can evaluate the product thinking without spending credits.
+7. **Key safety** — the fal key never ships in frontend code. The browser
+   talks only to my Node server; the server calls fal. (Sidebar key is the
+   reviewer's own, kept in their localStorage.)
+
+Deliberately cut from V1: accounts/auth, payments, multi-user, fancy editor.
+None of those prove the core creative loop.
+
+## V2 — next, in priority order
+
+1. **Answer agent questions/approvals in-thread** — `pending_inputs` are shown
+   today; wiring `responses.answer()` makes it truly agentic (clarify before
+   spending credits). *Why: prevents wasted generations.*
+2. **Server-side conversations** — use SDK `conversations` instead of
+   localStorage so history follows the user across devices. *Why: retention.*
+3. **Variations / upscale / animate-this-image buttons** on each result.
+   *Why: iteration is where creative tools win.*
+4. **Cost preview + approval before expensive video jobs** (usage/cost fields
+   are already in the response). *Why: trust.*
+5. **Gallery view + share links** for generations. *Why: creators share.*
+6. **Auth + per-user credits** before any public launch. *Why: abuse/cost.*
+
+## How the code works (for the review call)
+
+- `server.mjs` — zero-framework Node server. Serves `public/`, and
+  `POST /api/generate` streams Server-Sent Events to the browser.
+  - With a key: `createFalClient({ credentials }).agent.stream({ input })`
+    where input is `[{ role:"user", content:[input_text, input_image?] }]`.
+  - Each SDK snapshot is normalised (`output_text`, `artifacts[].files[]`,
+    `pending_inputs`, `error`) into a small JSON shape, so the frontend
+    doesn't depend on alpha SDK internals.
+  - Without a key: `demoStream()` emits the same snapshot shape with sample
+    media — the UI cannot tell the difference, which kept demo/live honest.
+- `public/index.html` — single-file UI (no build step = nothing to break in
+  review). Reads the SSE stream, replaces the live agent bubble per snapshot,
+  renders image/video + download, saves chats to localStorage.
+- `package.json` — one dependency: `@fal-ai/client` pinned to the alpha
+  version from the fal Agent SDK docs.
+
+## Trade-offs I made
+
+- **No Vite/React**: one HTML file + one server file is explainable line by
+  line and runs anywhere; framework would add review friction, not user value,
+  at this scope.
+- **localStorage history over DB**: correct for a 1–2 day prototype; V2 moves
+  to SDK conversations.
+- **SSE over WebSockets**: one-way progress is all we need; SSE is simpler
+  and auto-reconnects.

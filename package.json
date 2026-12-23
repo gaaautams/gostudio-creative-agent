@@ -1,0 +1,19 @@
+{
+  "name": "gostudio-creative-agent",
+  "version": "1.0.0",
+  "description": "AI creative agent chat app on the fal Agent SDK \u2014 GoStudio assignment",
+  "main": "index.js",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "@fal-ai/client": "^1.11.0-alpha.4"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.22"
+  }
+}
