@@ -1,6 +1,8 @@
 // GoStudio assignment server: static files + /api/generate (SSE)
 // Provider order: fal Agent SDK (primary, per brief) -> NVIDIA NIM FLUX
-// (free testing fallback, image only) -> demo mode (no key at all).
+// (free key, image only) -> Pollinations (real free generation, no key,
+// rate-limited ~1 image/45s; video models there need a paid key, so video
+// falls back to a clearly labelled sample).
 // Keys stay server-side: from env, or per-request headers sent by the
 // user's own browser (stored only in their localStorage).
 import http from "node:http";
@@ -35,17 +37,28 @@ function normalizeSnap(snap) {
   };
 }
 
-// No key -> demo mode so reviewers can try the full UX without credits.
-async function demoStream(prompt, emit) {
+// Pollinations: real free generation, no key. Verified live 2026-12-23:
+// GET image.pollinations.ai/prompt/{prompt} -> 200 image/jpeg
+// (x-model-used: sana). Free limit ~1 image / 45s per network (HTTP 402
+// FREE_LIMIT beyond that). Video models on Pollinations need a paid key,
+// so video returns a clearly labelled sample instead of pretending.
+async function pollinationsStream(prompt, emit) {
   const wantsVideo = /\b(video|animate|animation|clip|reel)\b/i.test(prompt);
-  emit({ status: "in_progress", text: "Demo mode: planning your creative…", media: [], pending: [] });
-  await new Promise((r) => setTimeout(r, 900));
-  emit({ status: "in_progress", text: "Demo mode: generating… (add a fal key for real generation)", media: [], pending: [] });
-  await new Promise((r) => setTimeout(r, 900));
-  const media = wantsVideo
-    ? [{ url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4", kind: "video" }]
-    : [{ url: `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${Date.now() % 100000}`, kind: "image" }];
-  emit({ status: "completed", text: `Here's your ${wantsVideo ? "video" : "image"} for: “${prompt}” (demo result)`, media, pending: [] });
+  emit({ status: "in_progress", text: "Pollinations (free): planning your creative…", media: [], pending: [] });
+  if (wantsVideo) {
+    await new Promise((r) => setTimeout(r, 900));
+    emit({ status: "completed", text: `Here's a sample video for: “${prompt}” (sample only — free Pollinations video needs a paid key; add fal credit for real video)`,
+           media: [{ url: "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4", kind: "video" }], pending: [] });
+    return;
+  }
+  const seed = Date.now() % 1000000;
+  const url = `https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=1024&height=1024&seed=${seed}&nologo=true`;
+  emit({ status: "in_progress", text: "Pollinations (free): generating your image…", media: [], pending: [] });
+  // Verify server-side so a rate-limit (402) is reported honestly, not as a broken image.
+  const res = await fetch(url, { signal: AbortSignal.timeout(120000) });
+  if (!res.ok) throw new Error(`Pollinations ${res.status}: free limit reached (about 1 image per 45 seconds) — wait a moment and retry, or add a fal key`);
+  emit({ status: "completed", text: `Here's your image for: “${prompt}” (generated free by Pollinations, seed ${seed})`,
+         media: [{ url, kind: "image" }], pending: [] });
 }
 
 // NVIDIA NIM fallback: FLUX.2-klein-4b on the hosted GenAI endpoint.
@@ -100,15 +113,20 @@ async function generate(req, res) {
           emit(normalizeSnap(snap));
         }
       } catch (falErr) {
-        // e.g. fal balance empty: fall back to free NVIDIA image generation.
-        if (!nvidiaKey || wantsVideo) throw falErr;
-        emit({ status: "in_progress", text: `fal unavailable (${falErr.message}); trying NVIDIA fallback…`, media: [], pending: [] });
-        await nvidiaStream(fullPrompt, nvidiaKey, emit);
+        // e.g. fal balance empty: fall back to free providers, never a dead end.
+        emit({ status: "in_progress", text: `fal unavailable (${falErr.message}); trying free fallback…`, media: [], pending: [] });
+        if (nvidiaKey && !wantsVideo) {
+          try { await nvidiaStream(fullPrompt, nvidiaKey, emit); }
+          catch { await pollinationsStream(fullPrompt, emit); }
+        } else {
+          await pollinationsStream(fullPrompt, emit);
+        }
       }
     } else if (nvidiaKey && !wantsVideo) {
-      await nvidiaStream(fullPrompt, nvidiaKey, emit);
+      try { await nvidiaStream(fullPrompt, nvidiaKey, emit); }
+      catch { await pollinationsStream(fullPrompt, emit); }
     } else {
-      await demoStream(fullPrompt, emit);
+      await pollinationsStream(fullPrompt, emit);
     }
   } catch (e) {
     emit({ status: "failed", text: "", media: [], pending: [], error: e.message || "Generation failed" });
@@ -119,7 +137,7 @@ async function generate(req, res) {
 const server = http.createServer(async (req, res) => {
   try {
     if (req.method === "POST" && req.url === "/api/generate") return await generate(req, res);
-    if (req.url === "/api/health") return send(res, 200, { ok: true, fal: !!process.env.FAL_KEY, nvidia: !!process.env.NVIDIA_API_KEY, demo: !process.env.FAL_KEY && !process.env.NVIDIA_API_KEY });
+    if (req.url === "/api/health") return send(res, 200, { ok: true, fal: !!process.env.FAL_KEY, nvidia: !!process.env.NVIDIA_API_KEY, pollinations: true });
     const path = normalize(join(ROOT, req.url === "/" ? "index.html" : req.url.split("?")[0]));
     if (!path.startsWith(ROOT)) return send(res, 403, { error: "forbidden" });
     const data = await readFile(path);
@@ -128,4 +146,4 @@ const server = http.createServer(async (req, res) => {
     send(res, 404, { error: "not found" });
   }
 });
-server.listen(PORT, () => console.log(`GoStudio Creative Agent → http://localhost:${PORT} (${process.env.FAL_KEY ? "fal live" : process.env.NVIDIA_API_KEY ? "NVIDIA NIM fallback" : "demo mode"})`));
+server.listen(PORT, () => console.log(`GoStudio Creative Agent → http://localhost:${PORT} (${process.env.FAL_KEY ? "fal live" : process.env.NVIDIA_API_KEY ? "NVIDIA NIM fallback" : "Pollinations free"})`));

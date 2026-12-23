@@ -10,13 +10,15 @@ get an image or video back in the thread. Built on the **fal Agent SDK**
 
 **https://gaaautams.github.io/gostudio-creative-agent/**
 
-GitHub Pages is static hosting (no Node server), so the live page runs in
-**clearly-labelled client-side demo mode**: if `/api/generate` is unreachable,
-the browser itself generates a demo image (Pollinations) or returns a sample
-video, and the thread says it is a demo result, not fal. Keys pasted in the
-sidebar are still stored only in localStorage. For real fal Agent SDK
-generation (primary path), run the server locally below — the server path is
-always tried first when present.
+GitHub Pages is static hosting (no Node server), so on the live page the
+browser generates images itself via **Pollinations — real free generation,
+no key** (verified live 2026-12-23: `image.pollinations.ai/prompt/{prompt}`
+returns 200 `image/jpeg`; free limit ~1 image per 45 seconds per network).
+Video models on Pollinations need a paid key, so video returns a clearly
+labelled sample. Keys pasted in the sidebar are still stored only in
+localStorage. For real fal Agent SDK generation (primary path per the
+brief), run the server locally below — the server path is always tried
+first when present.
 
 ## Run it
 
@@ -25,8 +27,9 @@ npm install
 npm start          # http://localhost:3000
 ```
 
-No key needed to try it — without one it runs in **demo mode** (full UX,
-sample results). For real generation, either:
+No key needed to try it — without one, images are **really generated free
+by Pollinations** (no key, rate-limited ~1/45s). For fal Agent generation
+(the brief's primary path), either:
 
 - set `FAL_KEY=your_key npm start` (key with the **AGENT** permission preset), or
 - paste your key in the sidebar — it is stored only in your browser's
@@ -43,9 +46,10 @@ FLUX.2-klein-4b**, which has a free developer tier.
   model page → Get API Key).
 - Run with `NVIDIA_API_KEY=nvapi-... npm start`, or paste it in the sidebar's
   NVIDIA field (localStorage only, same as the fal key).
-- Provider order in `server.mjs`: **fal → NVIDIA → demo**. If fal errors
-  (e.g. empty balance) and an NVIDIA key is present, image requests retry on
-  NVIDIA automatically and the thread says so.
+- Provider order in `server.mjs`: **fal → NVIDIA → Pollinations**. If fal
+  errors (e.g. empty balance), image requests retry on NVIDIA (if a key is
+  present) and then on free Pollinations automatically, and the thread says
+  which provider produced the result.
 - NVIDIA path is image-only (no video/editing) and calls
   `POST https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b`
   with `cfg_scale:1`, `steps:4` (the older FLUX.1-schnell/dev endpoints
@@ -54,6 +58,26 @@ FLUX.2-klein-4b**, which has a free developer tier.
   `artifacts[0].base64` and is rendered as a data URL. Override the model
   with `NVIDIA_MODEL`. Free tier is rate-limited — fine for testing, not a
   production plan, and it does not replace fal for the actual assignment.
+
+### Free alternative: Pollinations (no key at all)
+
+fal is primary per the brief, but it needs paid credit. As a free
+alternative that still produces **real** generations (not samples),
+**Pollinations** is wired in as the last provider, on both the server and
+the static GitHub Pages page:
+
+- `GET https://image.pollinations.ai/prompt/{prompt}?width=1024&height=1024&seed={seed}&nologo=true`
+  — verified live 2026-12-23 (200, `image/jpeg`, model `sana`). The seed
+  makes each result unique/reproducible and is shown in the thread.
+- Free limit is about **1 image per 45 seconds** per network; beyond that
+  the API returns HTTP 402 `FREE_LIMIT`, which the server surfaces as a
+  clear "wait and retry" message instead of a broken image.
+- Pollinations **video** models require a paid key, so video requests on
+  the free path return a clearly labelled sample video. Real video comes
+  from the fal path.
+- It does not replace fal: no agentic model choice, no editing of attached
+  media, no video. It exists so the full product loop can be evaluated
+  for free when fal credit is unavailable.
 
 Node 22.22+ recommended (SDK requirement).
 
@@ -83,9 +107,11 @@ come back later**.
    non-expert users get good results without a settings maze.
 5. **Conversation history** — chats persist in localStorage and can be
    reopened from the sidebar; new-chat button included.
-6. **Demo mode + NVIDIA fallback** — no key = still fully usable with sample
-   results; a free NVIDIA NIM key gives real FLUX images without fal credit,
-   so a reviewer can evaluate the product thinking without spending.
+6. **Free real generation without fal credit** — Pollinations generates real
+   images with no key at all (rate-limited), and a free NVIDIA NIM key gives
+   FLUX images too, so a reviewer can evaluate the product end-to-end without
+   spending. fal stays primary per the brief; these are fallbacks, and the
+   thread always names the provider that produced a result.
 7. **Key safety** — the fal key never ships in frontend code. The browser
    talks only to my Node server; the server calls fal. (Sidebar key is the
    reviewer's own, kept in their localStorage.)
@@ -117,14 +143,15 @@ None of those prove the core creative loop.
     `pending_inputs`, `error`) into a small JSON shape, so the frontend
     doesn't depend on alpha SDK internals.
   - Without a fal key: `nvidiaStream()` (free NIM FLUX.2-klein-4b, image only)
-    or `demoStream()` emit the same snapshot shape — the UI cannot tell the
-    difference, which kept demo/live honest. fal errors also fall through
-    to NVIDIA when a key is available.
+    or `pollinationsStream()` (real free generation, no key; server verifies
+    the image URL so a 402 free-limit is reported honestly) emit the same
+    snapshot shape. fal errors fall through NVIDIA → Pollinations, so a
+    generation never dead-ends; the thread names the provider used.
 - `public/index.html` — single-file UI (no build step = nothing to break in
   review). Reads the SSE stream, replaces the live agent bubble per snapshot,
   renders image/video + download, saves chats to localStorage. Also holds the
   clarifying-question flow, photo/video attach + edit mode, and the static
-  client-side demo fallback used on GitHub Pages.
+  client-side Pollinations fallback used on GitHub Pages.
 - `package.json` — one dependency: `@fal-ai/client` pinned to the alpha
   version from the fal Agent SDK docs.
 
