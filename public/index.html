@@ -27,8 +27,10 @@ small{color:#999}#preview{max-height:90px;border-radius:10px;display:none;margin
   <h1>🎨 Creative Agent</h1>
   <button id="new">+ New chat</button>
   <div id="history"></div>
-  <label><small>fal API key (optional, stored only in this browser)</small>
-  <input type="password" id="key" placeholder="No key = demo mode"></label>
+  <label><small>fal API key — primary (optional, stored only in this browser)</small>
+  <input type="password" id="key" placeholder="No key = fallback / demo"></label>
+  <label><small>NVIDIA NIM key — free image fallback (build.nvidia.com)</small>
+  <input type="password" id="nkey" placeholder="nvapi-… (optional)"></label>
 </aside>
 <main>
   <div id="thread"></div>
@@ -52,6 +54,8 @@ let chats=JSON.parse(localStorage.getItem("chats")||"[]");
 let current=chats[0]?.id||null;
 $("key").value=localStorage.getItem("falKey")||"";
 $("key").oninput=e=>localStorage.setItem("falKey",e.target.value.trim());
+$("nkey").value=localStorage.getItem("nvidiaKey")||"";
+$("nkey").oninput=e=>localStorage.setItem("nvidiaKey",e.target.value.trim());
 
 styles.forEach(s=>{const b=document.createElement("button");b.textContent=s;
   b.onclick=()=>{style=style===s?"":s;[...$("presets").children].forEach(x=>x.classList.toggle("on",x.textContent===style))};
@@ -87,7 +91,7 @@ async function generate(){
   const live={role:"agent",text:"Thinking…",media:[]};c.msgs.push(live);render();
   try{
     const res=await fetch("/api/generate",{method:"POST",
-      headers:{"Content-Type":"application/json","x-fal-key":$("key").value.trim()},
+      headers:{"Content-Type":"application/json","x-fal-key":$("key").value.trim(),"x-nvidia-key":$("nkey").value.trim()},
       body:JSON.stringify({prompt,style,imageUrl:attachment||urlInPrompt||null})});
     const reader=res.body.getReader(),dec=new TextDecoder();let buf="";
     for(;;){const{done,value}=await reader.read();if(done)break;
