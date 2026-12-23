@@ -10,7 +10,7 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@fal-ai/client": "^1.11.0-alpha.4"
+    "@fal-ai/client": "1.11.0-alpha.4"
   },
   "type": "module",
   "engines": {

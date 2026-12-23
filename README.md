@@ -6,6 +6,18 @@ get an image or video back in the thread. Built on the **fal Agent SDK**
 
 **By:** Gautham Krishna S · Portfolio: https://gaaautams.github.io · GitHub: https://github.com/gaaautams
 
+## Live demo
+
+**https://gaaautams.github.io/gostudio-creative-agent/**
+
+GitHub Pages is static hosting (no Node server), so the live page runs in
+**clearly-labelled client-side demo mode**: if `/api/generate` is unreachable,
+the browser itself generates a demo image (Pollinations) or returns a sample
+video, and the thread says it is a demo result, not fal. Keys pasted in the
+sidebar are still stored only in localStorage. For real fal Agent SDK
+generation (primary path), run the server locally below — the server path is
+always tried first when present.
+
 ## Run it
 
 ```bash
@@ -56,8 +68,16 @@ come back later**.
    status/text/media appear live instead of a spinner.
 2. **Image + video results with download** — artifacts' files are rendered by
    `media_type`; every result has a download link.
-3. **Attach / edit** — attach an image file (preview before send) or paste an
-   image URL in the prompt; both go to the agent as `input_image` content.
+3. **Attach / edit** — attach a photo *or video* file (preview before send,
+   "Edit mode" label) or paste an image/video URL in the prompt. Images go to
+   the agent as `input_image`, videos as `input_file` (`file_url` — the SDK's
+   supported parts are `input_text`/`input_image`/`input_file`), and the
+   prompt is framed as an edit instruction for the attached source.
+3b. **Agentic clarifying questions** — a vague goal ("make a poster",
+   "something cool") gets clarifying questions (subject? image or video?
+   style?) before any generation is spent; the reply is merged into the
+   prompt, or "just generate" skips ahead. Server-side `pending_inputs`
+   questions from fal are also shown in-thread.
 4. **Style presets** — one-tap Photorealistic / Cinematic / Anime / Product
    shot / 3D render / Watercolor, appended to the prompt. Cheapest way to help
    non-expert users get good results without a settings maze.
@@ -102,7 +122,9 @@ None of those prove the core creative loop.
     to NVIDIA when a key is available.
 - `public/index.html` — single-file UI (no build step = nothing to break in
   review). Reads the SSE stream, replaces the live agent bubble per snapshot,
-  renders image/video + download, saves chats to localStorage.
+  renders image/video + download, saves chats to localStorage. Also holds the
+  clarifying-question flow, photo/video attach + edit mode, and the static
+  client-side demo fallback used on GitHub Pages.
 - `package.json` — one dependency: `@fal-ai/client` pinned to the alpha
   version from the fal Agent SDK docs.
 

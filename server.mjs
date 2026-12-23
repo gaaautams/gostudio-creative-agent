@@ -75,12 +75,13 @@ async function nvidiaStream(prompt, key, emit) {
 async function generate(req, res) {
   let body = "";
   for await (const chunk of req) body += chunk;
-  const { prompt, imageUrl, style } = JSON.parse(body || "{}");
+  const { prompt, imageUrl, videoUrl, style, edit } = JSON.parse(body || "{}");
   if (!prompt?.trim()) return send(res, 400, { error: "prompt required" });
 
   res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache", Connection: "keep-alive" });
   const emit = (obj) => res.write(`data: ${JSON.stringify(obj)}\n\n`);
-  const fullPrompt = style ? `${prompt}. Style: ${style}.` : prompt;
+  const basePrompt = edit ? `Edit the attached ${videoUrl ? "video" : "image"}: ${prompt}` : prompt;
+  const fullPrompt = style ? `${basePrompt}. Style: ${style}.` : basePrompt;
 
   const falKey = process.env.FAL_KEY || req.headers["x-fal-key"];
   const nvidiaKey = process.env.NVIDIA_API_KEY || req.headers["x-nvidia-key"];
@@ -91,6 +92,9 @@ async function generate(req, res) {
         const fal = createFalClient({ credentials: falKey });
         const content = [{ type: "input_text", text: fullPrompt }];
         if (imageUrl) content.push({ type: "input_image", image_url: imageUrl });
+        // fal Agent SDK supported parts: input_text, input_image, input_file
+        // (file_url) — attached/pasted videos go as input_file for editing.
+        if (videoUrl) content.push({ type: "input_file", file_url: videoUrl });
         // agent.stream yields complete snapshots; UI replaces state each time.
         for await (const snap of fal.agent.stream({ input: [{ role: "user", content }] })) {
           emit(normalizeSnap(snap));
