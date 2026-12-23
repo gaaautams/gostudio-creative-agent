@@ -20,7 +20,7 @@ main{flex:1;display:flex;flex-direction:column;min-width:0}
 .presets button.on{background:#6c5cff;color:#fff}
 .row{display:flex;gap:8px}textarea{flex:1;background:#1d1d28;color:#eee;border:1px solid #333;border-radius:12px;padding:12px;resize:none;font:inherit}
 input[type=password],input[type=url]{width:100%;background:#1d1d28;color:#eee;border:1px solid #333;border-radius:10px;padding:9px}
-small{color:#999}#preview{max-height:90px;border-radius:10px;display:none;margin-bottom:8px}
+small{color:#999}#preview,#vpreview{max-height:120px;border-radius:10px;display:none;margin-bottom:8px}
 @media(max-width:700px){aside{display:none}}
 </style></head><body>
 <aside>
@@ -35,27 +35,34 @@ small{color:#999}#preview{max-height:90px;border-radius:10px;display:none;margin
 <main>
   <div id="thread"></div>
   <div id="composer">
-    <img id="preview" alt="attachment preview">
+    <img id="preview" alt="attachment preview"><video id="vpreview" controls muted playsinline></video><div><small id="attachlabel"></small></div>
     <div class="presets" id="presets"></div>
     <div class="row">
-      <button class="ghost" id="attach" title="Attach image">📎</button>
-      <input type="file" id="file" accept="image/*" hidden>
+      <button class="ghost" id="attach" title="Attach photo or video">📎</button>
+      <input type="file" id="file" accept="image/*,video/*" hidden>
       <textarea id="prompt" rows="2" placeholder="Describe an image or video… e.g. a product photo of sneakers on a beach at sunset"></textarea>
       <button id="send">Generate</button>
     </div>
-    <small>Tip: paste an image URL in the prompt to edit it, or attach a file. Mention “video” for a clip.</small>
+    <small>Tip: attach a photo/video or paste an image/video URL to edit it. Mention “video” for a clip.</small>
+    <br><small id="mode"></small>
   </div>
 </main>
 <script>
 const $=id=>document.getElementById(id);
 const styles=["Photorealistic","Cinematic","Anime","Product shot","3D render","Watercolor"];
-let style="", attachment=null; // attachment = data URL or https URL
+let style="", attachment=null, attachmentKind=null, pendingClarify=null; // attachment = data URL; kind image|video
 let chats=JSON.parse(localStorage.getItem("chats")||"[]");
 let current=chats[0]?.id||null;
 $("key").value=localStorage.getItem("falKey")||"";
 $("key").oninput=e=>localStorage.setItem("falKey",e.target.value.trim());
 $("nkey").value=localStorage.getItem("nvidiaKey")||"";
 $("nkey").oninput=e=>localStorage.setItem("nvidiaKey",e.target.value.trim());
+// Static hosting (e.g. GitHub Pages) has no Node server, so /api/generate
+// cannot run there. Keys above are still stored in localStorage as usual,
+// but generation falls back to a clearly-labelled client-side demo below.
+// Run `npm start` locally for the real fal Agent SDK / NVIDIA server path.
+const isStaticHost=/\.github\.io$/i.test(location.hostname)||location.protocol==="file:";
+if(isStaticHost)$("mode").textContent="Static demo hosting: no server here, so results are demo-generated in your browser. Run locally (npm start) for real fal generation.";
 
 styles.forEach(s=>{const b=document.createElement("button");b.textContent=s;
   b.onclick=()=>{style=style===s?"":s;[...$("presets").children].forEach(x=>x.classList.toggle("on",x.textContent===style))};
@@ -80,19 +87,67 @@ $("new").onclick=()=>{current=null;chat();save();render()};
 
 $("attach").onclick=()=>$("file").click();
 $("file").onchange=e=>{const f=e.target.files[0];if(!f)return;
-  const r=new FileReader();r.onload=()=>{attachment=r.result;$("preview").src=attachment;$("preview").style.display="block"};
+  attachmentKind=f.type.startsWith("video")?"video":"image";
+  const r=new FileReader();r.onload=()=>{attachment=r.result;
+    // Edit mode: attached media is the source to edit, prompt is the instruction.
+    $("attachlabel").textContent="✏️ Edit mode: "+attachmentKind+" attached — describe the change you want.";
+    if(attachmentKind==="video"){$("vpreview").src=attachment;$("vpreview").style.display="block";$("preview").style.display="none"}
+    else{$("preview").src=attachment;$("preview").style.display="block";$("vpreview").style.display="none"}};
   r.readAsDataURL(f)};
 
+const wantsVideoRe=/\b(video|animate|animation|clip|reel)\b/i;
+function isVague(prompt){
+  const words=prompt.trim().split(/\s+/).filter(Boolean);
+  return words.length<=2
+    || /^(make|create|generate|draw|design)( me)?( an?| some)? (image|video|poster|picture|design|art|something)\.?$/i.test(prompt.trim())
+    || (/\b(something|anything|whatever)\b/i.test(prompt)&&words.length<=6);
+}
+// Client-side demo for static hosting (GitHub Pages): no server, so no fal
+// call is possible. Same UX, clearly labelled demo, keys stay in localStorage.
+async function clientDemo(prompt,live,editNote){
+  const wantsVideo=wantsVideoRe.test(prompt)||attachmentKind==="video";
+  const full=style?`${prompt}. Style: ${style}.`:prompt;
+  live.text="Demo mode (static hosting, no server): planning your creative…";render();
+  await new Promise(r=>setTimeout(r,800));
+  live.text="Demo mode: generating… (run locally with a fal key for real fal Agent generation)";render();
+  await new Promise(r=>setTimeout(r,800));
+  live.media=wantsVideo
+    ?[{url:"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",kind:"video"}]
+    :[{url:`https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=1024&height=1024&seed=${Date.now()%100000}`,kind:"image"}];
+  live.text=`Here's your ${wantsVideo?"video":"image"} for: “${prompt}” (demo result — static hosting, not fal)${editNote}`;
+  render();
+}
 async function generate(){
-  const prompt=$("prompt").value.trim();if(!prompt)return;
-  const urlInPrompt=prompt.match(/https?:\/\/\S+\.(png|jpe?g|webp)/i)?.[0];
+  let prompt=$("prompt").value.trim();if(!prompt)return;
   const c=chat();if(c.title==="New chat")c.title=prompt.slice(0,40);
-  c.msgs.push({role:"user",text:prompt});$("prompt").value="";
-  const live={role:"agent",text:"Thinking…",media:[]};c.msgs.push(live);render();
+  c.msgs.push({role:"user",text:prompt});$("prompt").value="";render();
+  // Agentic clarifying question: vague goal -> ask before spending generation.
+  if(pendingClarify){
+    if(!/^(just generate|skip|go ahead|any|whatever)\b/i.test(prompt))
+      prompt=`${pendingClarify}. Details: ${prompt}`;
+    else prompt=pendingClarify;
+    pendingClarify=null;
+  }else if(isVague(prompt)&&!attachment){
+    pendingClarify=prompt;
+    c.msgs.push({role:"agent",text:"Happy to create that — a couple of quick questions so I get it right:\n1. What's the subject or scene?\n2. Image or video?\n3. Any style or mood (or tap a style preset)?\nReply with details, or say “just generate” and I'll decide.",media:[]});
+    save();render();return;
+  }
+  const imgUrl=prompt.match(/https?:\/\/\S+\.(png|jpe?g|webp)/i)?.[0];
+  const vidUrl=prompt.match(/https?:\/\/\S+\.(mp4|mov|webm)/i)?.[0];
+  const editKind=attachmentKind||(vidUrl?"video":imgUrl?"image":null);
+  const editNote=editKind?`\n✏️ Edit mode (${editKind} source): static demo can't edit the source, so this is generated from your instruction only.`:"";
+  const live={role:"agent",text:editKind?`✏️ Editing your ${editKind}…`:"Thinking…",media:[]};
+  c.msgs.push(live);render();
   try{
-    const res=await fetch("/api/generate",{method:"POST",
+    if(isStaticHost)throw new Error("static-host");
+    const res=await fetch("api/generate",{method:"POST",
       headers:{"Content-Type":"application/json","x-fal-key":$("key").value.trim(),"x-nvidia-key":$("nkey").value.trim()},
-      body:JSON.stringify({prompt,style,imageUrl:attachment||urlInPrompt||null})});
+      body:JSON.stringify({prompt,style,
+        imageUrl:attachmentKind==="image"?attachment:(imgUrl||null),
+        videoUrl:attachmentKind==="video"?attachment:(vidUrl||null),
+        edit:!!editKind})});
+    if(!res.ok||!res.body||!(res.headers.get("content-type")||"").includes("text/event-stream"))
+      throw new Error("no-server");
     const reader=res.body.getReader(),dec=new TextDecoder();let buf="";
     for(;;){const{done,value}=await reader.read();if(done)break;
       buf+=dec.decode(value,{stream:true});
@@ -103,8 +158,13 @@ async function generate(){
         if(snap.media?.length)live.media=snap.media;
         if(snap.pending?.length)live.text+="\n❓ "+snap.pending.join("\n");
         render()}}
-  }catch(e){live.text="⚠️ "+e.message;render()}
-  attachment=null;$("preview").style.display="none";save();
+  }catch(e){
+    // /api/generate unreachable (GitHub Pages / file://) -> client demo.
+    try{await clientDemo(prompt,live,editNote)}
+    catch(e2){live.text="⚠️ "+e2.message;render()}
+  }
+  attachment=null;attachmentKind=null;$("preview").style.display="none";
+  $("vpreview").style.display="none";$("attachlabel").textContent="";save();
 }
 $("send").onclick=generate;
 $("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();generate()}};
