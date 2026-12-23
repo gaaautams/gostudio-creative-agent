@@ -20,6 +20,29 @@ sample results). For real generation, either:
 - paste your key in the sidebar — it is stored only in your browser's
   localStorage and sent per-request to your own local server, never committed.
 
+### Free testing fallback: NVIDIA NIM
+
+The brief requires the **fal Agent SDK**, and fal is the primary provider
+(image + video + editing, agentic). But fal needs paid credit to generate.
+So for free end-to-end testing I added a fallback: **NVIDIA NIM
+FLUX.2-klein-4b**, which has a free developer tier.
+
+- Get a free key (`nvapi-…`) at https://build.nvidia.com (FLUX.2-klein-4b
+  model page → Get API Key).
+- Run with `NVIDIA_API_KEY=nvapi-... npm start`, or paste it in the sidebar's
+  NVIDIA field (localStorage only, same as the fal key).
+- Provider order in `server.mjs`: **fal → NVIDIA → demo**. If fal errors
+  (e.g. empty balance) and an NVIDIA key is present, image requests retry on
+  NVIDIA automatically and the thread says so.
+- NVIDIA path is image-only (no video/editing) and calls
+  `POST https://ai.api.nvidia.com/v1/genai/black-forest-labs/flux.2-klein-4b`
+  with `cfg_scale:1`, `steps:4` (the older FLUX.1-schnell/dev endpoints
+  reached end-of-life on 2026-12-06 and now return HTTP 410 — verified live;
+  klein-4b is the current free lane); the JPEG comes back as
+  `artifacts[0].base64` and is rendered as a data URL. Override the model
+  with `NVIDIA_MODEL`. Free tier is rate-limited — fine for testing, not a
+  production plan, and it does not replace fal for the actual assignment.
+
 Node 22.22+ recommended (SDK requirement).
 
 ## V1 — what I shipped, and why
@@ -40,8 +63,9 @@ come back later**.
    non-expert users get good results without a settings maze.
 5. **Conversation history** — chats persist in localStorage and can be
    reopened from the sidebar; new-chat button included.
-6. **Demo mode** — no key = still fully usable with sample results, so a
-   reviewer can evaluate the product thinking without spending credits.
+6. **Demo mode + NVIDIA fallback** — no key = still fully usable with sample
+   results; a free NVIDIA NIM key gives real FLUX images without fal credit,
+   so a reviewer can evaluate the product thinking without spending.
 7. **Key safety** — the fal key never ships in frontend code. The browser
    talks only to my Node server; the server calls fal. (Sidebar key is the
    reviewer's own, kept in their localStorage.)
@@ -72,8 +96,10 @@ None of those prove the core creative loop.
   - Each SDK snapshot is normalised (`output_text`, `artifacts[].files[]`,
     `pending_inputs`, `error`) into a small JSON shape, so the frontend
     doesn't depend on alpha SDK internals.
-  - Without a key: `demoStream()` emits the same snapshot shape with sample
-    media — the UI cannot tell the difference, which kept demo/live honest.
+  - Without a fal key: `nvidiaStream()` (free NIM FLUX.2-klein-4b, image only)
+    or `demoStream()` emit the same snapshot shape — the UI cannot tell the
+    difference, which kept demo/live honest. fal errors also fall through
+    to NVIDIA when a key is available.
 - `public/index.html` — single-file UI (no build step = nothing to break in
   review). Reads the SSE stream, replaces the live agent bubble per snapshot,
   renders image/video + download, saves chats to localStorage.
