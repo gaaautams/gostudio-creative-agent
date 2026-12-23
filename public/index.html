@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Creative Agent — GoStudio Assignment</title>
+<style>
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,sans-serif;background:#0f0f14;color:#eee;display:flex;height:100dvh}
+aside{width:250px;background:#17171f;padding:16px;display:flex;flex-direction:column;gap:10px}
+aside h1{font-size:17px;margin:0}button{cursor:pointer;border:0;border-radius:10px;padding:10px 14px;background:#6c5cff;color:#fff;font-weight:600}
+button.ghost{background:#262633;color:#ddd;text-align:left;font-weight:400}
+#history{flex:1;overflow:auto;display:flex;flex-direction:column;gap:6px}
+main{flex:1;display:flex;flex-direction:column;min-width:0}
+#thread{flex:1;overflow:auto;padding:24px;display:flex;flex-direction:column;gap:16px;max-width:820px;width:100%;margin:auto}
+.msg{padding:14px 16px;border-radius:16px;line-height:1.5;white-space:pre-wrap}
+.user{background:#6c5cff;align-self:flex-end;max-width:80%}
+.agent{background:#1d1d28;align-self:flex-start;max-width:90%}
+.agent img,.agent video{max-width:100%;border-radius:12px;margin-top:10px;display:block}
+.agent a{color:#b7adff;font-size:13px}
+#composer{padding:14px;max-width:820px;width:100%;margin:auto}
+.presets{display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px}
+.presets button{background:#262633;color:#ccc;padding:6px 12px;border-radius:99px;font-weight:400}
+.presets button.on{background:#6c5cff;color:#fff}
+.row{display:flex;gap:8px}textarea{flex:1;background:#1d1d28;color:#eee;border:1px solid #333;border-radius:12px;padding:12px;resize:none;font:inherit}
+input[type=password],input[type=url]{width:100%;background:#1d1d28;color:#eee;border:1px solid #333;border-radius:10px;padding:9px}
+small{color:#999}#preview{max-height:90px;border-radius:10px;display:none;margin-bottom:8px}
+@media(max-width:700px){aside{display:none}}
+</style></head><body>
+<aside>
+  <h1>🎨 Creative Agent</h1>
+  <button id="new">+ New chat</button>
+  <div id="history"></div>
+  <label><small>fal API key (optional, stored only in this browser)</small>
+  <input type="password" id="key" placeholder="No key = demo mode"></label>
+</aside>
+<main>
+  <div id="thread"></div>
+  <div id="composer">
+    <img id="preview" alt="attachment preview">
+    <div class="presets" id="presets"></div>
+    <div class="row">
+      <button class="ghost" id="attach" title="Attach image">📎</button>
+      <input type="file" id="file" accept="image/*" hidden>
+      <textarea id="prompt" rows="2" placeholder="Describe an image or video… e.g. a product photo of sneakers on a beach at sunset"></textarea>
+      <button id="send">Generate</button>
+    </div>
+    <small>Tip: paste an image URL in the prompt to edit it, or attach a file. Mention “video” for a clip.</small>
+  </div>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const styles=["Photorealistic","Cinematic","Anime","Product shot","3D render","Watercolor"];
+let style="", attachment=null; // attachment = data URL or https URL
+let chats=JSON.parse(localStorage.getItem("chats")||"[]");
+let current=chats[0]?.id||null;
+$("key").value=localStorage.getItem("falKey")||"";
+$("key").oninput=e=>localStorage.setItem("falKey",e.target.value.trim());
+
+styles.forEach(s=>{const b=document.createElement("button");b.textContent=s;
+  b.onclick=()=>{style=style===s?"":s;[...$("presets").children].forEach(x=>x.classList.toggle("on",x.textContent===style))};
+  $("presets").append(b)});
+
+function save(){localStorage.setItem("chats",JSON.stringify(chats.slice(0,30)));renderHistory()}
+function chat(){let c=chats.find(c=>c.id===current);
+  if(!c){c={id:Date.now(),title:"New chat",msgs:[]};chats.unshift(c);current=c.id}return c}
+function renderHistory(){$("history").innerHTML="";chats.forEach(c=>{
+  const b=document.createElement("button");b.className="ghost";b.textContent=c.title;
+  b.onclick=()=>{current=c.id;render()};$("history").append(b)})}
+function bubble(m){const d=document.createElement("div");d.className="msg "+m.role;
+  d.textContent=m.text||"";
+  (m.media||[]).forEach(x=>{const el=document.createElement(x.kind==="video"?"video":"img");
+    el.src=x.url;if(x.kind==="video")el.controls=true;d.append(el);
+    const a=document.createElement("a");a.href=x.url;a.download="";a.target="_blank";
+    a.textContent="⬇ Download";d.append(a)});
+  return d}
+function render(){$("thread").innerHTML="";(chat().msgs).forEach(m=>$("thread").append(bubble(m)));
+  $("thread").scrollTop=1e9;renderHistory()}
+$("new").onclick=()=>{current=null;chat();save();render()};
+
+$("attach").onclick=()=>$("file").click();
+$("file").onchange=e=>{const f=e.target.files[0];if(!f)return;
+  const r=new FileReader();r.onload=()=>{attachment=r.result;$("preview").src=attachment;$("preview").style.display="block"};
+  r.readAsDataURL(f)};
+
+async function generate(){
+  const prompt=$("prompt").value.trim();if(!prompt)return;
+  const urlInPrompt=prompt.match(/https?:\/\/\S+\.(png|jpe?g|webp)/i)?.[0];
+  const c=chat();if(c.title==="New chat")c.title=prompt.slice(0,40);
+  c.msgs.push({role:"user",text:prompt});$("prompt").value="";
+  const live={role:"agent",text:"Thinking…",media:[]};c.msgs.push(live);render();
+  try{
+    const res=await fetch("/api/generate",{method:"POST",
+      headers:{"Content-Type":"application/json","x-fal-key":$("key").value.trim()},
+      body:JSON.stringify({prompt,style,imageUrl:attachment||urlInPrompt||null})});
+    const reader=res.body.getReader(),dec=new TextDecoder();let buf="";
+    for(;;){const{done,value}=await reader.read();if(done)break;
+      buf+=dec.decode(value,{stream:true});
+      let i;while((i=buf.indexOf("\n\n"))>=0){const line=buf.slice(0,i);buf=buf.slice(i+2);
+        if(!line.startsWith("data:"))continue;
+        const snap=JSON.parse(line.slice(5)); // snapshot replaces state
+        live.text=snap.error?("⚠️ "+snap.error):(snap.text||live.text);
+        if(snap.media?.length)live.media=snap.media;
+        if(snap.pending?.length)live.text+="\n❓ "+snap.pending.join("\n");
+        render()}}
+  }catch(e){live.text="⚠️ "+e.message;render()}
+  attachment=null;$("preview").style.display="none";save();
+}
+$("send").onclick=generate;
+$("prompt").onkeydown=e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();generate()}};
+render();
+</script></body></html>
