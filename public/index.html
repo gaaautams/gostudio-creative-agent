@@ -28,7 +28,7 @@ small{color:#999}#preview,#vpreview{max-height:120px;border-radius:10px;display:
   <button id="new">+ New chat</button>
   <div id="history"></div>
   <label><small>fal API key — primary (optional, stored only in this browser)</small>
-  <input type="password" id="key" placeholder="No key = fallback / demo"></label>
+  <input type="password" id="key" placeholder="No key = free Pollinations"></label>
   <label><small>NVIDIA NIM key — free image fallback (build.nvidia.com)</small>
   <input type="password" id="nkey" placeholder="nvapi-… (optional)"></label>
 </aside>
@@ -59,10 +59,10 @@ $("nkey").value=localStorage.getItem("nvidiaKey")||"";
 $("nkey").oninput=e=>localStorage.setItem("nvidiaKey",e.target.value.trim());
 // Static hosting (e.g. GitHub Pages) has no Node server, so /api/generate
 // cannot run there. Keys above are still stored in localStorage as usual,
-// but generation falls back to a clearly-labelled client-side demo below.
+// but generation falls back to real free Pollinations generation below.
 // Run `npm start` locally for the real fal Agent SDK / NVIDIA server path.
 const isStaticHost=/\.github\.io$/i.test(location.hostname)||location.protocol==="file:";
-if(isStaticHost)$("mode").textContent="Static demo hosting: no server here, so results are demo-generated in your browser. Run locally (npm start) for real fal generation.";
+if(isStaticHost)$("mode").textContent="Static hosting: images are really generated free by Pollinations in your browser. Run locally (npm start) with fal credit for fal Agent generation.";
 
 styles.forEach(s=>{const b=document.createElement("button");b.textContent=s;
   b.onclick=()=>{style=style===s?"":s;[...$("presets").children].forEach(x=>x.classList.toggle("on",x.textContent===style))};
@@ -102,19 +102,20 @@ function isVague(prompt){
     || /^(make|create|generate|draw|design)( me)?( an?| some)? (image|video|poster|picture|design|art|something)\.?$/i.test(prompt.trim())
     || (/\b(something|anything|whatever)\b/i.test(prompt)&&words.length<=6);
 }
-// Client-side demo for static hosting (GitHub Pages): no server, so no fal
-// call is possible. Same UX, clearly labelled demo, keys stay in localStorage.
-async function clientDemo(prompt,live,editNote){
+// Client-side Pollinations for static hosting (GitHub Pages): no server, so
+// no fal call is possible — but Pollinations is real free generation (no key,
+// ~1 image/45s). Video there needs a paid key, so video is a labelled sample.
+async function clientPollinations(prompt,live,editNote){
   const wantsVideo=wantsVideoRe.test(prompt)||attachmentKind==="video";
   const full=style?`${prompt}. Style: ${style}.`:prompt;
-  live.text="Demo mode (static hosting, no server): planning your creative…";render();
+  live.text="Pollinations (free): planning your creative…";render();
   await new Promise(r=>setTimeout(r,800));
-  live.text="Demo mode: generating… (run locally with a fal key for real fal Agent generation)";render();
+  live.text=wantsVideo?"Pollinations video needs a paid key — returning a labelled sample…":"Pollinations (free): generating your image…";render();
   await new Promise(r=>setTimeout(r,800));
   live.media=wantsVideo
     ?[{url:"https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/ForBiggerJoyrides.mp4",kind:"video"}]
-    :[{url:`https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=1024&height=1024&seed=${Date.now()%100000}`,kind:"image"}];
-  live.text=`Here's your ${wantsVideo?"video":"image"} for: “${prompt}” (demo result — static hosting, not fal)${editNote}`;
+    :[{url:`https://image.pollinations.ai/prompt/${encodeURIComponent(full)}?width=1024&height=1024&seed=${Date.now()%1000000}&nologo=true`,kind:"image"}];
+  live.text=wantsVideo?`Here's a sample video for: “${prompt}” (sample only — free Pollinations video needs a paid key)${editNote}`:`Here's your image for: “${prompt}” (generated free by Pollinations)${editNote}`;
   render();
 }
 async function generate(){
@@ -135,7 +136,7 @@ async function generate(){
   const imgUrl=prompt.match(/https?:\/\/\S+\.(png|jpe?g|webp)/i)?.[0];
   const vidUrl=prompt.match(/https?:\/\/\S+\.(mp4|mov|webm)/i)?.[0];
   const editKind=attachmentKind||(vidUrl?"video":imgUrl?"image":null);
-  const editNote=editKind?`\n✏️ Edit mode (${editKind} source): static demo can't edit the source, so this is generated from your instruction only.`:"";
+  const editNote=editKind?`\n✏️ Edit mode (${editKind} source): free Pollinations can't edit the source, so this is generated from your instruction only.`:"";
   const live={role:"agent",text:editKind?`✏️ Editing your ${editKind}…`:"Thinking…",media:[]};
   c.msgs.push(live);render();
   try{
@@ -159,8 +160,8 @@ async function generate(){
         if(snap.pending?.length)live.text+="\n❓ "+snap.pending.join("\n");
         render()}}
   }catch(e){
-    // /api/generate unreachable (GitHub Pages / file://) -> client demo.
-    try{await clientDemo(prompt,live,editNote)}
+    // /api/generate unreachable (GitHub Pages / file://) -> client Pollinations.
+    try{await clientPollinations(prompt,live,editNote)}
     catch(e2){live.text="⚠️ "+e2.message;render()}
   }
   attachment=null;attachmentKind=null;$("preview").style.display="none";
